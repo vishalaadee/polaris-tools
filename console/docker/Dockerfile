@@ -19,10 +19,12 @@
 FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:1-1779828907 AS builder
 
 # Default environment variables (can be overridden at runtime)
+# VITE_OAUTH_TOKEN_URL is intentionally not set: when it is not set at runtime, the console derives it
+# from VITE_POLARIS_API_URL. A value set here would be built into the bundle and take precedence over
+# the VITE_POLARIS_API_URL set at runtime.
 ENV VITE_POLARIS_API_URL=http://polaris:8181
 ENV VITE_POLARIS_REALM=POLARIS
 ENV VITE_POLARIS_PRINCIPAL_SCOPE=PRINCIPAL_ROLE:ALL
-ENV VITE_OAUTH_TOKEN_URL=http://polaris:8181/api/catalog/v1/oauth/tokens
 ENV VITE_POLARIS_REALM_HEADER_NAME=Polaris-Realm
 
 USER root
