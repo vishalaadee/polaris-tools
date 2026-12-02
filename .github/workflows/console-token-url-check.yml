@@ -1,0 +1,66 @@
+# Temporary check for the console OAuth token URL fix (apache/polaris-tools#248).
+# It exists only on this branch of the fork and is deleted after it has run.
+name: console-token-url-check
+
+on:
+  push:
+    branches:
+      - ci-check-console-token-url
+
+permissions:
+  contents: read
+
+jobs:
+  console-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: make install
+      - run: make lint
+      - run: make build
+
+  docker-token-url:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - name: Build the console image with and without the fix
+        run: |
+          docker build -f console/docker/Dockerfile -t console:fix console
+          git worktree add /tmp/before HEAD~2
+          docker build -f /tmp/before/console/docker/Dockerfile -t console:before /tmp/before/console
+      - name: Only the image without the fix has the build-time token URL
+        run: |
+          baked() {
+            id=$(docker create "$1")
+            rm -rf "/tmp/dist-$2"
+            docker cp "$id:/opt/app-root/src" "/tmp/dist-$2"
+            docker rm "$id" > /dev/null
+            grep -rqF "polaris:8181/api/catalog/v1/oauth/tokens" "/tmp/dist-$2"
+          }
+          if ! baked console:before before; then
+            echo "::error::expected the build-time token URL in the image without the fix"
+            exit 1
+          fi
+          if baked console:fix fix; then
+            echo "::error::the fixed image still contains the build-time token URL"
+            exit 1
+          fi
+          echo "Only the image without the fix contains the build-time token URL"
+      - name: Runtime config with only VITE_POLARIS_API_URL set
+        run: |
+          docker run -d --name console -p 8080:8080 -e VITE_POLARIS_API_URL=http://myhost:8181 console:fix
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/config.js > /tmp/config.js && break
+            sleep 1
+          done
+          cat /tmp/config.js
+          grep -q "VITE_POLARIS_API_URL: 'http://myhost:8181'" /tmp/config.js
+          grep -q "VITE_OAUTH_TOKEN_URL: ''" /tmp/config.js
